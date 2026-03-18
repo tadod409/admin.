@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>مركز العمليات | Live Control</title>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;900&display=swap" rel="stylesheet">
+    <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
+    <style>
+        :root {
+            --primary: #4361ee; --danger: #ef233c; --success: #2ecc71;
+            --bg: #e0e5ec; --text: #2b2d42;
+            --soft-shadow: 9px 9px 16px rgb(163,177,198,0.6), -9px -9px 16px rgba(255,255,255, 0.5);
+            --inner-shadow: inset 6px 6px 12px #a3b1c6, inset -6px -6px 12px #ffffff;
+        }
+
+        body { font-family: 'Cairo', sans-serif; background: var(--bg); color: var(--text); margin: 0; overflow-x: hidden; }
+
+        /* شاشة القفل */
+        #lock-screen {
+            position: fixed; inset: 0; background: var(--bg); z-index: 10000;
+            display: flex; align-items: center; justify-content: center;
+        }
+        .login-box { width: 320px; padding: 30px; border-radius: 40px; box-shadow: var(--soft-shadow); text-align: center; }
+        .pin-display {
+            height: 60px; background: var(--bg); border-radius: 15px; margin-bottom: 25px;
+            box-shadow: var(--inner-shadow); display: flex; align-items: center;
+            justify-content: center; font-size: 2rem; color: var(--primary); letter-spacing: 10px;
+        }
+
+        .keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 15px; }
+        .key {
+            aspect-ratio: 1; border-radius: 50%; border: none; background: var(--bg);
+            box-shadow: var(--soft-shadow); font-size: 1.2rem; font-weight: 900;
+            color: var(--text); cursor: pointer; transition: 0.2s;
+            display: flex; align-items: center; justify-content: center;
+        }
+        .key:active { box-shadow: var(--inner-shadow); transform: scale(0.95); }
+        .key.special { color: var(--danger); font-size: 1rem; }
+        .key.go { color: var(--success); font-size: 1rem; }
+
+        /* الهيكل الرئيسي */
+        #main-app { display: none; }
+        header { background: var(--bg); padding: 30px 20px; text-align: center; box-shadow: var(--soft-shadow); margin-bottom: 20px; }
+        .container { max-width: 900px; margin: auto; padding: 15px; }
+
+        .stat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 15px; margin-bottom: 20px; }
+        .stat-card { background: var(--bg); padding: 15px; border-radius: 20px; box-shadow: var(--soft-shadow); text-align: center; }
+        .stat-card small { font-size: 0.7rem; color: #777; }
+        .stat-card div { font-weight: 900; color: var(--primary); font-size: 1.2rem; }
+
+        .card { background: var(--bg); border-radius: 25px; padding: 20px; margin-bottom: 20px; box-shadow: var(--soft-shadow); position: relative; transition: 0.3s; }
+        .log-item { border-right: 6px solid var(--danger); }
+        .device-pill { background: var(--primary); color: white; padding: 2px 8px; border-radius: 6px; font-size: 0.7rem; font-weight: bold; }
+        
+        /* نقطة الحالة المتوهجة */
+        .status-dot { 
+            width: 12px; height: 12px; border-radius: 50%; display: inline-block; margin-left: 8px; 
+            transition: 0.3s;
+        }
+        .online-glow { box-shadow: 0 0 10px var(--success); }
+        
+        .data-row { background: var(--bg); box-shadow: var(--inner-shadow); padding: 10px; border-radius: 10px; margin-top: 10px; font-size: 0.8rem; display: flex; justify-content: space-between; }
+        
+        nav { position: fixed; bottom: 15px; left: 15px; right: 15px; background: var(--bg); border-radius: 25px; display: flex; justify-content: space-around; padding: 10px; box-shadow: var(--soft-shadow); z-index: 100; }
+        .nav-btn { background: none; border: none; font-family: 'Cairo'; font-weight: 700; color: #888; cursor: pointer; }
+        .nav-btn.active { color: var(--primary); }
+
+        .hidden { display: none; }
+    </style>
+</head>
+<body>
+
+<div id="lock-screen">
+    <div class="login-box">
+        <div style="font-size: 2.5rem; margin-bottom: 10px;">🔐</div>
+        <h3 style="margin: 0 0 20px;">نظام الرقابة الذكي</h3>
+        <div id="pin-dots" class="pin-display"></div>
+        <div class="keypad">
+            <button class="key" onclick="press('1')">1</button>
+            <button class="key" onclick="press('2')">2</button>
+            <button class="key" onclick="press('3')">3</button>
+            <button class="key" onclick="press('4')">4</button>
+            <button class="key" onclick="press('5')">5</button>
+            <button class="key" onclick="press('6')">6</button>
+            <button class="key" onclick="press('7')">7</button>
+            <button class="key" onclick="press('8')">8</button>
+            <button class="key" onclick="press('9')">9</button>
+            <button class="key special" onclick="cls()">C</button>
+            <button class="key" onclick="press('0')">0</button>
+            <button class="key go" onclick="login()">OK</button>
+        </div>
+    </div>
+</div>
+
+<div id="main-app">
+    <header>
+        <h2 style="margin:0;">غرفة العمليات المباشرة 🛰️</h2>
+        <div class="stat-grid">
+            <div class="stat-card"><small>الأجهزة</small><div id="count-dev">0</div></div>
+            <div class="stat-card"><small>متصل الآن</small><div id="count-on" style="color:var(--success)">0</div></div>
+            <div class="stat-card"><small>السجلات</small><div id="count-logs">0</div></div>
+        </div>
+    </header>
+
+    <div class="container" style="padding-bottom: 100px;">
+        <div id="view-logs" class="tab-content">
+            <div id="logs-list">جاري المزامنة اللحظية...</div>
+        </div>
+        <div id="view-history" class="tab-content hidden">
+            <div id="history-list">تحميل السجل...</div>
+        </div>
+        <div id="view-devices" class="tab-content hidden">
+            <div id="devices-list"></div>
+        </div>
+    </div>
+
+    <nav>
+        <button class="nav-btn active" onclick="tab('logs', this)">🔑 بيانات</button>
+        <button class="nav-btn" onclick="tab('history', this)">🌍 سجل</button>
+        <button class="nav-btn" onclick="tab('devices', this)">🖥️ أجهزة</button>
+    </nav>
+</div>
+
+<script>
+    const S_URL = "https://jrksqodnaggkybzotlzd.supabase.co";
+    const S_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Impya3Nxb2RuYWdna3liem90bHpkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzMwMDUwMjgsImV4cCI6MjA4ODU4MTAyOH0.J--RUmdFhYyDW72wSgyox_xtLhRPLuDUjFMzxPir6Og";
+    const _db = supabase.createClient(S_URL, S_KEY);
+
+    let pin = "";
+    let deviceMap = {}; 
+
+    function press(n) { if(pin.length < 6) { pin += n; up(); } }
+    function cls() { pin = ""; up(); }
+    function up() { document.getElementById('pin-dots').innerText = "•".repeat(pin.length); }
+
+    function login() {
+        if (pin === "509") { 
+            document.getElementById('lock-screen').style.display = 'none';
+            document.getElementById('main-app').style.display = 'block';
+            loadAll();
+            // تحديث سريع جداً (كل 3 ثوانٍ) ليتوافق مع تحديث الجهاز كل ثانية
+            setInterval(loadAll, 3000);
+        } else { alert("رمز خاطئ!"); cls(); }
+    }
+
+    function tab(t, b) {
+        document.querySelectorAll('.tab-content').forEach(c => c.classList.add('hidden'));
+        document.getElementById('view-' + t).classList.remove('hidden');
+        document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.remove('active'));
+        b.classList.add('active');
+    }
+
+    async function loadAll() {
+        try {
+            // 1. جلب الأجهزة وفحص الحالة اللحظية
+            const { data: devs } = await _db.from('devices').select('*');
+            let on = 0;
+            const now = new Date();
+
+            if(devs) {
+                document.getElementById('devices-list').innerHTML = devs.map(d => {
+                    const ip = d.ip_address;
+                    deviceMap[ip] = d.device_name || "جهاز " + ip.split('.').pop();
+                    
+                    const lastSeen = new Date(d.last_seen);
+                    // بما أن التحديث كل ثانية، نعتبره متصل إذا كان الفرق أقل من 10 ثوانٍ (لتعويض تأخير الشبكة)
+                    const diffInSeconds = (now - lastSeen) / 1000;
+                    const isOnline = diffInSeconds < 10;
+                    if(isOnline) on++;
+
+                    return `
+                    <div class="card" style="display:flex; justify-content:space-between; align-items:center; border-left: 6px solid ${isOnline ? 'var(--success)' : '#ccc'}">
+                        <div>
+                            <span class="status-dot ${isOnline ? 'online-glow' : ''}" style="background:${isOnline ? 'var(--success)' : '#888'}"></span>
+                            <b>${deviceMap[ip]}</b><br>
+                            <small>${ip}</small>
+                        </div>
+                        <div style="text-align: left;">
+                            <div style="font-size:0.7rem; font-weight:bold; color:${isOnline ? 'var(--success)' : '#888'}">
+                                ${isOnline ? 'متصل الآن 🟢' : 'غير متصل'}
+                            </div>
+                            <button class="nav-btn" style="color:var(--primary); font-size:0.8rem; margin-top:5px;" onclick="renByIP('${ip}')">تسمية ✏️</button>
+                        </div>
+                    </div>`;
+                }).join('');
+                
+                document.getElementById('count-dev').innerText = devs.length;
+                document.getElementById('count-on').innerText = on;
+            }
+
+            // 2. جلب اليوزرات
+            const { data: logs } = await _db.from('user_logs').select('*').order('created_at', {ascending: false});
+            if(logs) {
+                document.getElementById('count-logs').innerText = logs.length;
+                document.getElementById('logs-list').innerHTML = logs.map(l => {
+                    const dName = deviceMap[l.ip_address] || "مجهول (" + l.ip_address + ")";
+                    return `
+                    <div class="card log-item">
+                        <div style="display:flex; justify-content:space-between; margin-bottom:10px;">
+                            <span class="device-pill">${dName}</span>
+                            <small>${new Date(l.created_at).toLocaleTimeString('ar-EG')}</small>
+                        </div>
+                        <div style="font-size:0.85rem; font-weight:bold; color:var(--primary); margin-bottom:8px;">${l.url}</div>
+                        ${Object.entries(l.captured_data || {}).map(([k,v]) => `
+                            <div class="data-row"><span>${k}:</span> <b>${v}</b></div>
+                        `).join('')}
+                    </div>`;
+                }).join('');
+            }
+
+            // 3. جلب السجل
+            const { data: hist } = await _db.from('browsing_history').select('*').order('visited_at', {ascending: false}).limit(30);
+            if(hist) {
+                document.getElementById('history-list').innerHTML = hist.map(h => `
+                    <div class="card" style="padding:12px; margin-bottom:10px; border-right:4px solid var(--primary)">
+                        <div style="font-size:0.85rem; font-weight:bold;">${h.title || 'زيارة موقع'}</div>
+                        <div style="font-size:0.65rem; color:#888; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${h.url}</div>
+                        <div style="display:flex; justify-content:space-between; margin-top:8px;">
+                            <small style="color:var(--primary); font-weight:bold;">${deviceMap[h.ip_address] || 'مجهول'}</small>
+                            <small style="color:#aaa;">${new Date(h.visited_at).toLocaleTimeString('ar-EG')}</small>
+                        </div>
+                    </div>`).join('');
+            }
+        } catch (e) { console.error(e); }
+    }
+
+    async function renByIP(ip) {
+        const n = prompt("تسمية الجهاز لهذا الـ IP:");
+        if(n) { 
+            await _db.from('devices').update({device_name: n}).eq('ip_address', ip); 
+            loadAll(); 
+        }
+    }
+</script>
+</body>
+</html>
